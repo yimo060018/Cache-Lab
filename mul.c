@@ -22,6 +22,59 @@ int is_mul(int M, int N, int A[N][M], int B[M][N], int C[N][N]);
 char mul_submit_desc[] = "Multiply submission";
 void mul_submit(int M, int N, int A[N][M], int B[M][N], int C[N][N])
 {
+    int ii, jj, kk, i, j, k, m;
+    int b[8];
+    int a, tmp;
+
+    /*
+     * Compute D = C^T = B^T * A^T first, then transpose C in place.
+     * Writing D[j][i] instead of C[i][j] moves the output tile to the
+     * set indexed by the i block. A, B and D then live in three
+     * different set groups, so an 8x8x8 tile needs only 24 lines and
+     * fits the 32-set direct-mapped cache without conflict misses.
+     */
+    for (j = 0; j < N; j++)
+        for (i = 0; i < N; i++)
+            C[j][i] = 0;
+
+    for (ii = 0; ii < N; ii += 8) {
+        for (jj = 0; jj < N; jj += 8) {
+            for (kk = 3; kk >= 0; kk--) {
+                for (k = kk * 8; k < kk * 8 + 8; k++) {
+                    for (m = 0; m < 8; m++)
+                        b[m] = B[k][jj + m];
+                    for (i = ii; i < ii + 8; i++) {
+                        a = A[i][k];
+                        for (m = 0; m < 8; m++)
+                            C[jj + m][i] += a * b[m];
+                    }
+                }
+            }
+        }
+    }
+
+    /* In-place transpose of the 32x32 result, one 8x8 block at a time. */
+    for (i = 0; i < N; i += 8) {
+        for (j = i; j < N; j += 8) {
+            if (i == j) {
+                for (k = 0; k < 8; k++) {
+                    for (m = k + 1; m < 8; m++) {
+                        tmp = C[i + k][i + m];
+                        C[i + k][i + m] = C[i + m][i + k];
+                        C[i + m][i + k] = tmp;
+                    }
+                }
+            } else {
+                for (k = 0; k < 8; k++) {
+                    for (m = 0; m < 8; m++) {
+                        tmp = C[i + k][j + m];
+                        C[i + k][j + m] = C[j + m][i + k];
+                        C[j + m][i + k] = tmp;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /*
